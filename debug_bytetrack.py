@@ -1,4 +1,4 @@
-git remote -vfrom pathlib import Path
+from pathlib import Path
 import cv2
 import pandas as pd
 import torch
