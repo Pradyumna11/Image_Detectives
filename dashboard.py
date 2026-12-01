@@ -45,6 +45,12 @@ MODEL_PATH = (
 
 TRACKING_RESULTS_DIR = BASE_DIR / "tracking_results"
 
+FINAL_RESULTS_DIR = BASE_DIR / "final_results"
+
+CONFIDENCE_SWEEP_PATH = (
+    FINAL_RESULTS_DIR / "confidence_tracking_summary.csv"
+)
+
 EVALUATION_PATH = (
     TRACKING_RESULTS_DIR / "evaluation_results.csv"
 )
@@ -82,6 +88,70 @@ if not MODEL_PATH.is_file():
     st.stop()
 
 model = load_detection_model(str(MODEL_PATH))
+
+
+def load_confidence_sweep():
+    """Measured confidence sweep from run_confidence_sweep.py."""
+
+    if not CONFIDENCE_SWEEP_PATH.is_file():
+        return None
+
+    return pd.read_csv(CONFIDENCE_SWEEP_PATH)
+
+
+def load_tracking_headline():
+    """MOTA/IDF1 at confidence 0.30 from measured result files."""
+
+    sweep_df = load_confidence_sweep()
+
+    if sweep_df is not None:
+
+        row = sweep_df[
+            (sweep_df["Confidence"] - 0.30).abs() < 1e-9
+        ]
+
+        if not row.empty:
+            row = row.iloc[0]
+            return {
+                "mota": float(row["MOTA (%)"]),
+                "idf1": float(row["IDF1 (%)"]),
+                "fps": float(row["Tracking FPS"]),
+                "frames": int(row["Frames"]),
+            }
+
+    if EVALUATION_PATH.is_file():
+
+        row = pd.read_csv(EVALUATION_PATH).iloc[0]
+
+        return {
+            "mota": 100 * float(row["mota"]),
+            "idf1": 100 * float(row["idf1"]),
+            "fps": None,
+            "frames": int(row["num_frames"]),
+        }
+
+    return None
+
+
+def zero_based_bar_chart(df, category, value):
+    """Bar chart whose value axis always starts at zero."""
+
+    import altair as alt
+
+    chart = (
+        alt.Chart(df)
+        .mark_bar()
+        .encode(
+            x=alt.X(f"{category}:N", sort="-y", title=None),
+            y=alt.Y(
+                f"{value}:Q",
+                scale=alt.Scale(zero=True),
+            ),
+            tooltip=[category, value],
+        )
+    )
+
+    st.altair_chart(chart, use_container_width=True)
 
 
 # ============================================================
@@ -633,20 +703,43 @@ with tab1:
 
     st.subheader("Tracking Performance")
 
-    c1, c2, c3 = st.columns(3)
+    headline = load_tracking_headline()
 
-    with c1:
-        st.metric("Preliminary MOTA", "18.4%")
+    if headline is None:
 
-    with c2:
-        st.metric("Preliminary IDF1", "41.1%")
+        st.info(
+            "No tracking evaluation found. Run "
+            "evaluate_tracking.py or run_confidence_sweep.py."
+        )
 
-    with c3:
-        st.metric("Measured Processing FPS", "36.55")
+    else:
+
+        c1, c2, c3 = st.columns(3)
+
+        with c1:
+            st.metric(
+                "Preliminary MOTA", f"{headline['mota']:.1f}%"
+            )
+
+        with c2:
+            st.metric(
+                "Preliminary IDF1", f"{headline['idf1']:.1f}%"
+            )
+
+        with c3:
+            if headline["fps"] is not None:
+                st.metric(
+                    "Tracking FPS", f"{headline['fps']:.2f}"
+                )
+            else:
+                st.metric(
+                    "Frames Evaluated", headline["frames"]
+                )
 
     st.warning(
         "Tracking metrics are preliminary pedestrian-only "
-        "results for a selected VisDrone-MOT sequence. "
+        "results for frames 1–300 of VisDrone-MOT sequence "
+        "uav0000086_00000_v at confidence 0.30. "
         "These are not official benchmark scores."
     )
 
@@ -671,12 +764,12 @@ with tab2:
             uploaded_image
         ).convert("RGB")
 
-        image_array = np.array(image)
-
         with st.spinner("Detecting objects..."):
 
             results = model.predict(
-                source=image_array,
+                # PIL images are read as RGB by Ultralytics; a raw
+                # NumPy array would be treated as BGR (colours swapped)
+                source=image,
                 conf=confidence,
                 imgsz=image_size,
                 device=device,
@@ -746,9 +839,7 @@ with tab2:
                 ]
             )
 
-            st.bar_chart(
-                count_df.set_index("Object")
-            )
+            zero_based_bar_chart(count_df, "Object", "Count")
 
             st.dataframe(
                 count_df,
@@ -924,9 +1015,7 @@ with tab3:
                 ]
             )
 
-            st.bar_chart(
-                class_df.set_index("Object")
-            )
+            zero_based_bar_chart(class_df, "Object", "Detections")
 
             st.dataframe(
                 class_df,
@@ -1102,69 +1191,45 @@ with tab4:
 
     st.subheader("Confidence Threshold Experiments")
 
-    experiment_df = pd.DataFrame(
-        {
-            "Confidence": [
-                0.10,
-                0.20,
-                0.25,
-                0.30,
-            ],
-            "MOTA (%)": [
-                2.3,
-                10.1,
-                12.9,
-                18.4,
-            ],
-            "IDF1 (%)": [
-                37.1,
-                38.3,
-                39.0,
-                41.1,
-            ],
-            "FPS": [
-                27.64,
-                32.65,
-                34.30,
-                36.55,
-            ],
-            "ID Switches": [
-                127,
-                129,
-                136,
-                123,
-            ],
-        }
-    )
+    experiment_df = load_confidence_sweep()
 
-    st.dataframe(
-        experiment_df,
-        hide_index=True,
-        use_container_width=True,
-    )
+    if experiment_df is None:
 
-    st.subheader("Tracking Accuracy Comparison")
+        st.info(
+            "No confidence sweep found. Run "
+            "`python run_confidence_sweep.py` to measure "
+            "tracking accuracy at each confidence threshold."
+        )
 
-    st.line_chart(
-        experiment_df.set_index("Confidence")[
-            ["MOTA (%)", "IDF1 (%)"]
-        ]
-    )
+    else:
 
-    st.subheader("Processing Speed Comparison")
+        st.dataframe(
+            experiment_df,
+            hide_index=True,
+            use_container_width=True,
+        )
 
-    st.line_chart(
-        experiment_df.set_index("Confidence")[
-            ["FPS"]
-        ]
-    )
+        chart_df = experiment_df.copy()
+        chart_df["Confidence"] = chart_df["Confidence"].map(
+            lambda c: f"{c:.2f}"
+        )
+        chart_df = chart_df.set_index("Confidence")
 
-    st.caption(
-        "Confidence labels are based on the planned "
-        "experimental sequence. Tracking metrics are "
-        "preliminary pedestrian-only results and are "
-        "not official VisDrone benchmark scores."
-    )
+        st.subheader("Tracking Accuracy Comparison")
+
+        st.line_chart(chart_df[["MOTA (%)", "IDF1 (%)"]])
+
+        st.subheader("Processing Speed Comparison")
+
+        st.line_chart(chart_df[["Tracking FPS"]])
+
+        st.caption(
+            "Measured by run_confidence_sweep.py on frames 1–300 "
+            "of uav0000086_00000_v. Tracking FPS includes frame "
+            "decoding, detection, tracking and CSV export. "
+            "Tracking metrics are preliminary pedestrian-only "
+            "results and are not official VisDrone benchmark scores."
+        )
 
 
 # ============================================================

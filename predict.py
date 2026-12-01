@@ -3,7 +3,7 @@ from pathlib import Path
 
 # Load trained model
 model = YOLO(
-    "runs/detect/runs/train/visdrone_gpu_test/weights/best.pt"
+    "runs/detect/runs/train/visdrone_full/weights/best.pt"
 )
 
 # Locate validation images

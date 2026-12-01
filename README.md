@@ -150,6 +150,14 @@ Lower confidence thresholds produced more pedestrian detection candidates in dif
 
 However, additional detections did not necessarily result in successful tracks.
 
+To measure how the threshold affects tracking accuracy, run:
+
+```bash
+python run_confidence_sweep.py
+```
+
+This tracks frames 1–300 of `uav0000086_00000_v` at confidence 0.10, 0.20, 0.25 and 0.30, scores each run with the same protocol as `evaluate_tracking.py`, and writes `final_results/confidence_tracking_summary.csv`, which the dashboard reads.
+
 ### Image Resolution Experiment
 
 | Resolution | Pedestrian Detections |
@@ -240,6 +248,7 @@ Image_Detectives/
 |-- evaluate_tracking.py
 |-- evaluate_multiple_videos.py
 |-- final_evaluation.py
+|-- run_confidence_sweep.py
 |
 |-- final_results/
 |   |-- detection_summary.csv
@@ -247,6 +256,7 @@ Image_Detectives/
 |   |-- confidence_summary.csv
 |   |-- resolution_summary.csv
 |   |-- bytetrack_summary.csv
+|   |-- confidence_tracking_summary.csv   (created by run_confidence_sweep.py)
 |
 |-- requirements.txt
 |-- README.md
